@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Drone Calibration Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #f4f4f9; padding: 10px; margin: 0; font-size: 13px; }
+        .container { display: flex; gap: 12px; flex-wrap: wrap; }
+        .panel { background: white; padding: 12px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); flex: 1; min-width: 280px; }
+        .chart-container { width: 100%; max-width: 100%; background: white; padding: 12px; border-radius: 6px; }
+        h1 { margin: 5px 0; font-size: 20px; }
+        h2 { margin: 8px 0 5px 0; color: #333; font-size: 15px; }
+        h3 { margin: 5px 0; font-size: 13px; }
+        h4 { margin: 5px 0; font-size: 12px; color: #555; }
+        button { background: #007bff; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+        button:hover { background: #0056b3; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #a71d2a; }
+        .pid-group { display: flex; gap: 8px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
+        .pid-group input { width: 60px; padding: 4px; font-size: 11px; }
+        .control-group { margin-bottom: 10px; }
+        .control-group input[type="range"] { width: 100%; height: 20px; }
+        .control-group label { font-size: 12px; display: block; margin-bottom: 3px; }
+        .live-val { font-size: 11px; color: #28a745; font-weight: bold; min-width: 40px; display: inline-block; }
+        small { font-size: 10px; color: #666; }
+        p { margin: 3px 0; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+    <h1>🚀 Drone Tuning & Telemetry</h1>
+    <div style="display: flex; gap: 15px; margin-bottom: 10px; flex-wrap: wrap; align-items: center;">
+        <button id="btnConnect">📡 Connect COM</button>
+        <span id="status" style="color:red; font-weight:bold; font-size: 12px;">Disconnected</span>
+        
+        <label style="font-weight:bold; cursor:pointer; display: flex; align-items: center; gap: 8px; background: #fff; padding:6px 10px; border-radius:4px; border:1px solid #ccc; font-size: 12px;">
+            <input type="checkbox" id="chkWebEnable" style="width: 16px; height: 16px;"> 
+            🎮 Web Control
+        </label>
+    </div>
+
+    <div class="container" style="margin-top:10px;">
+        <!-- CONTROL PANEL -->
+        <div class="panel" style="flex: 0 1 35%;">
+            <h2>🎮 Web Control</h2>
+            
+            <div style="background: #e8f4f8; padding: 8px; border-radius: 4px; margin-bottom: 10px; border-left: 3px solid #17a2b8;">
+                <p id="controlStatus" style="font-size: 11px; font-weight: bold; color: #dc3545; margin: 0;">
+                    ❌ RC Active
+                </p>
+            </div>
+
+            <div style="background: #f8d7da; padding: 8px; border-radius: 4px; margin-bottom: 10px; border-left: 3px solid #28a745;">
+                <small><strong>⚙️ Auto-Tune:</strong></small>
+                <div class="control-group">
+                    <label style="display:flex; align-items:center; gap:8px; font-size:12px;">
+                        <input type="checkbox" id="chkAutoTune" style="width:16px; height:16px;"> Enable Auto-Tune
+                    </label>
+                </div>
+                <div class="control-group">
+                    <label>Mode:</label>
+                    <select id="selAutoTuneMode" style="width:100%; padding:5px; font-size:12px;">
+                        <option value="none">Normal</option>
+                        <option value="fix-roll">Fix Roll</option>
+                        <option value="fix-pitch">Fix Pitch</option>
+                        <option value="follow-both">Follow Actual</option>
+                    </select>
+                </div>
+                <p id="autoTuneNote" style="margin:4px 0; font-size:11px; color:#555;">
+                    Auto-tune follows actual angle when vibration is large.
+                </p>
+            </div>
+
+            <div style="background: #fff3cd; padding: 8px; border-radius: 4px; margin-bottom: 10px; border-left: 3px solid #ffc107;">
+                <small><strong>⚠️ Throttle:</strong></small>
+                <div class="control-group">
+                    <label>Gas: <span id="valThr">1000</span> us</label>
+                    <input type="range" id="slThr" min="1000" max="2000" value="1000">
+                </div>
+            </div>
+
+            <div style="background: #d4edda; padding: 8px; border-radius: 4px; border-left: 3px solid #28a745;">
+                <small><strong>✈️ Angles:</strong></small>
+                
+                <div class="control-group">
+                    <label>Roll: <span id="valRol" style="color: #ff6b6b;">0</span>°</label>
+                    <input type="range" id="slRol" min="-45" max="45" value="0" step="1">
+                </div>
+                
+                <div class="control-group">
+                    <label>Pitch: <span id="valPit" style="color: #4ecdc4;">0</span>°</label>
+                    <input type="range" id="slPit" min="-45" max="45" value="0" step="1">
+                </div>
+
+                <button id="btnCenterAngles" class="btn-danger" style="width: 100%; margin-top:6px;">↺ Reset</button>
+            </div>
+        </div>
+
+        <!-- MOTOR STATUS PANEL -->
+        <div class="panel" style="flex: 0 1 35%;">
+            <h2>⚙️ Motor Status (PWM)</h2>
+            <p><strong>Throttle:</strong> <span id="tele_t" class="live-val" style="font-size:12px;">1000</span> us</p>
+            <p><strong>M1 (FR):</strong> <span id="tele_m1" class="live-val">1000</span></p>
+            <p><strong>M2 (RR):</strong> <span id="tele_m2" class="live-val">1000</span></p>
+            <p><strong>M3 (RL):</strong> <span id="tele_m3" class="live-val">1000</span></p>
+            <p><strong>M4 (FL):</strong> <span id="tele_m4" class="live-val">1000</span></p>
+        </div>
+
+        <!-- PID PANEL (COMPACT) -->
+        <div class="panel" style="flex: 0 1 25%; max-height: 350px; overflow-y: auto;">
+            <h2>PID Tuning</h2>
+            
+            <h4>Roll Outer</h4>
+            <div class="pid-group">
+                P: <input type="number" id="ROP" step="0.1"><span id="l_ROP" class="live-val"></span>
+                I: <input type="number" id="ROI" step="0.1"><span id="l_ROI" class="live-val"></span>
+                D: <input type="number" id="ROD" step="0.01"><span id="l_ROD" class="live-val"></span>
+            </div>
+            
+            <h4>Roll Inner</h4>
+            <div class="pid-group">
+                P: <input type="number" id="RIP" step="0.1"><span id="l_RIP" class="live-val"></span>
+                I: <input type="number" id="RII" step="0.1"><span id="l_RII" class="live-val"></span>
+                D: <input type="number" id="RID" step="0.01"><span id="l_RID" class="live-val"></span>
+            </div>
+            
+            <h4>Pitch Outer</h4>
+            <div class="pid-group">
+                P: <input type="number" id="POP" step="0.1"><span id="l_POP" class="live-val"></span>
+                I: <input type="number" id="POI" step="0.1"><span id="l_POI" class="live-val"></span>
+                D: <input type="number" id="POD" step="0.01"><span id="l_POD" class="live-val"></span>
+            </div>
+            
+            <h4>Pitch Inner</h4>
+            <div class="pid-group">
+                P: <input type="number" id="PIP" step="0.1"><span id="l_PIP" class="live-val"></span>
+                I: <input type="number" id="PII" step="0.1"><span id="l_PII" class="live-val"></span>
+                D: <input type="number" id="PID" step="0.01"><span id="l_PID" class="live-val"></span>
+            </div>
+        </div>
+
+        <!-- PLOT PANEL -->
+        <div class="chart-container" style="flex: 0 1 100%;">
+            <h2>Real-time Angle Plot</h2>
+            <canvas id="angleChart" style="max-height: 250px;"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let port, reader, writer;
+        let keepReading = true;
+
+        // Khởi tạo Chart.js
+        const ctx = document.getElementById('angleChart').getContext('2d');
+        const angleChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    { label: 'Roll Target', borderColor: 'rgba(255, 99, 132, 0.5)', data: [], borderDash: [5, 5] },
+                    { label: 'Roll Act', borderColor: 'rgb(255, 99, 132)', data: [] },
+                    { label: 'Pitch Target', borderColor: 'rgba(54, 162, 235, 0.5)', data: [], borderDash: [5, 5] },
+                    { label: 'Pitch Act', borderColor: 'rgb(54, 162, 235)', data: [] }
+                ]
+            },
+            options: {
+                responsive: true,
+                animation: false,
+                scales: {
+                    x: { display: false }, // Ẩn nhãn trục x để chạy mượt hơn
+                    y: { suggestedMin: -30, suggestedMax: 30 }
+                }
+            }
+        });
+
+        async function sendCommand(cmd) {
+            if (writer) {
+                await writer.write(cmd + "\n");
+            }
+        }
+
+        let autoTuneEnabled = false;
+        let autoTuneMode = 'none';
+        const autoTuneThreshold = 6.0;
+
+        function updateAutoTuneStatus() {
+            const note = document.getElementById('autoTuneNote');
+            if (!autoTuneEnabled) {
+                note.innerText = 'Auto-tune disabled. Use sliders to set desired angles.';
+                return;
+            }
+            if (autoTuneMode === 'fix-roll') {
+                note.innerText = 'Fix Roll: keep roll locked to actual angle, tune pitch.';
+            } else if (autoTuneMode === 'fix-pitch') {
+                note.innerText = 'Fix Pitch: keep pitch locked to actual angle, tune roll.';
+            } else {
+                note.innerText = 'Follow Actual: auto adjust roll and pitch targets to actual angles when unstable.';
+            }
+        }
+
+        async function autoTuneUpdate(data) {
+            if (!autoTuneEnabled) return;
+
+            const currentRoll = parseFloat(document.getElementById('slRol').value);
+            const currentPitch = parseFloat(document.getElementById('slPit').value);
+
+            if (autoTuneMode === 'fix-roll' || autoTuneMode === 'follow-both') {
+                if (Math.abs(data.r_tgt - data.r_act) > autoTuneThreshold) {
+                    const newRoll = Math.round(data.r_act);
+                    if (newRoll !== currentRoll) {
+                        document.getElementById('slRol').value = newRoll;
+                        document.getElementById('valRol').innerText = newRoll;
+                        sendCommand(`ROL:${newRoll}`);
+                    }
+                }
+            }
+
+            if (autoTuneMode === 'fix-pitch' || autoTuneMode === 'follow-both') {
+                if (Math.abs(data.p_tgt - data.p_act) > autoTuneThreshold) {
+                    const newPitch = Math.round(data.p_act);
+                    if (newPitch !== currentPitch) {
+                        document.getElementById('slPit').value = newPitch;
+                        document.getElementById('valPit').innerText = newPitch;
+                        sendCommand(`PIT:${newPitch}`);
+                    }
+                }
+            }
+        }
+
+        // --- UI Event Listeners ---
+        document.getElementById('btnConnect').addEventListener('click', async () => {
+            try {
+                port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 115200 });
+                document.getElementById('status').innerText = "Connected";
+                document.getElementById('status').style.color = "green";
+                
+                const textEncoder = new TextEncoderStream();
+                textEncoder.readable.pipeTo(port.writable);
+                writer = textEncoder.writable.getWriter();
+                
+                readLoop();
+            } catch (e) {
+                console.error(e);
+            }
+        });
+
+        document.getElementById('chkWebEnable').addEventListener('change', (e) => {
+            const isEnabled = e.target.checked;
+            sendCommand(`WEN:${isEnabled ? 1 : 0}`);
+            
+            // Update status display
+            const statusEl = document.getElementById('controlStatus');
+            if (isEnabled) {
+                statusEl.innerText = '✅ Web Control ON';
+                statusEl.style.color = '#28a745';
+            } else {
+                statusEl.innerText = '❌ RC Control ON';
+                statusEl.style.color = '#dc3545';
+            }
+        });
+
+        // Web Control Sliders
+        document.getElementById('slThr').addEventListener('input', (e) => {
+            document.getElementById('valThr').innerText = e.target.value;
+            sendCommand(`THR:${e.target.value}`);
+        });
+        
+        document.getElementById('slRol').addEventListener('input', (e) => {
+            const val = e.target.value;
+            document.getElementById('valRol').innerText = val;
+            sendCommand(`ROL:${val}`);
+            // Show indicator
+            updateRollPitchIndicator();
+        });
+        
+        document.getElementById('slPit').addEventListener('input', (e) => {
+            const val = e.target.value;
+            document.getElementById('valPit').innerText = val;
+            sendCommand(`PIT:${val}`);
+            // Show indicator
+            updateRollPitchIndicator();
+        });
+        
+        function updateRollPitchIndicator() {
+            const roll = parseFloat(document.getElementById('slRol').value);
+            const pitch = parseFloat(document.getElementById('slPit').value);
+            
+            let direction = "Level";
+            if (Math.abs(roll) > 5 || Math.abs(pitch) > 5) {
+                let parts = [];
+                if (roll < -5) parts.push("LEFT");
+                if (roll > 5) parts.push("RIGHT");
+                if (pitch < -5) parts.push("BACKWARD");
+                if (pitch > 5) parts.push("FORWARD");
+                direction = parts.join(" + ");
+            }
+            
+            // Optional: Add a visual indicator (could expand this)
+            console.log(`Drone angle: Roll=${roll}°, Pitch=${pitch}° → ${direction}`);
+        }
+        
+        document.getElementById('btnCenterAngles').addEventListener('click', () => {
+            document.getElementById('slRol').value = 0;
+            document.getElementById('slPit').value = 0;
+            document.getElementById('valRol').innerText = "0";
+            document.getElementById('valPit').innerText = "0";
+            sendCommand(`ROL:0`);
+            sendCommand(`PIT:0`);
+            updateRollPitchIndicator();
+        });
+
+        const pidIds = ['ROP','ROI','ROD','RIP','RII','RID','POP','POI','POD','PIP','PII','PID'];
+        pidIds.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('input', (e) => {
+                    const val = e.target.value;
+                    if (val !== "") {
+                        sendCommand(`${id}:${val}`);
+                    }
+                });
+            }
+        });
+
+        document.getElementById('chkAutoTune').addEventListener('change', (e) => {
+            autoTuneEnabled = e.target.checked;
+            updateAutoTuneStatus();
+            const mode = autoTuneEnabled ? document.getElementById('selAutoTuneMode').value : 'none';
+            sendAutoTuneCommand(mode);
+        });
+
+        document.getElementById('selAutoTuneMode').addEventListener('change', (e) => {
+            autoTuneMode = e.target.value;
+            updateAutoTuneStatus();
+            if (autoTuneEnabled) {
+                sendAutoTuneCommand(autoTuneMode);
+            }
+        });
+
+        function sendAutoTuneCommand(mode) {
+            let code = 0;
+            if (mode === 'fix-roll') code = 1;
+            else if (mode === 'fix-pitch') code = 2;
+            else if (mode === 'follow-both') code = 3;
+            sendCommand(`ATU:${code}`);
+        }
+
+        // --- Read Serial Loop ---
+        async function readLoop() {
+            const textDecoder = new TextDecoderStream();
+            port.readable.pipeTo(textDecoder.writable);
+            reader = textDecoder.readable.getReader();
+            let buffer = "";
+            
+            let isFirstLoad = true; // Để update giá trị lên TextBox lần đầu
+
+            while (keepReading) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += value;
+                let lines = buffer.split('\n');
+                buffer = lines.pop(); // Giữ lại phần chưa hoàn chỉnh
+
+                lines.forEach(line => {
+                    try {
+                        // Trích xuất JSON từ dòng có chứa rác nhị phân của ANO (0xAA...)
+                        let jsonStart = line.indexOf('{');
+                        let jsonEnd = line.lastIndexOf('}');
+                        
+                        if (jsonStart !== -1 && jsonEnd !== -1 && jsonEnd > jsonStart) {
+                            let jsonStr = line.substring(jsonStart, jsonEnd + 1);
+                            const data = JSON.parse(jsonStr);
+                            
+                            // Update biểu đồ (chỉ giữ 100 điểm gần nhất)
+                            angleChart.data.labels.push('');
+                            angleChart.data.datasets[0].data.push(data.r_tgt);
+                            angleChart.data.datasets[1].data.push(data.r_act);
+                            angleChart.data.datasets[2].data.push(data.p_tgt);
+                            angleChart.data.datasets[3].data.push(data.p_act);
+                            if(angleChart.data.labels.length > 100) {
+                                angleChart.data.labels.shift();
+                                angleChart.data.datasets.forEach(ds => ds.data.shift());
+                            }
+                            angleChart.update();
+                            autoTuneUpdate(data);
+
+                            // Cập nhật thông số Live bên cạnh TextBox liên tục
+                            document.getElementById('l_ROP').innerText = `(${data.rop})`;
+                            document.getElementById('l_ROI').innerText = `(${data.roi})`;
+                            document.getElementById('l_ROD').innerText = `(${data.rod})`;
+                            document.getElementById('l_RIP').innerText = `(${data.rip})`;
+                            document.getElementById('l_RII').innerText = `(${data.rii})`;
+                            document.getElementById('l_RID').innerText = `(${data.rid})`;
+                            
+                            document.getElementById('l_POP').innerText = `(${data.pop})`;
+                            document.getElementById('l_POI').innerText = `(${data.poi})`;
+                            document.getElementById('l_POD').innerText = `(${data.pod})`;
+                            document.getElementById('l_PIP').innerText = `(${data.pip})`;
+                            document.getElementById('l_PII').innerText = `(${data.pii})`;
+                            document.getElementById('l_PID').innerText = `(${data.pid})`;
+
+                            // Cập nhật PID lên box ở lần chạy đầu tiên
+                            if (isFirstLoad) {
+                                document.getElementById('ROP').value = data.rop;
+                                document.getElementById('ROI').value = data.roi;
+                                document.getElementById('ROD').value = data.rod;
+                                document.getElementById('RIP').value = data.rip;
+                                document.getElementById('RII').value = data.rii;
+                                document.getElementById('RID').value = data.rid;
+                                
+                                document.getElementById('POP').value = data.pop;
+                                document.getElementById('POI').value = data.poi;
+                                document.getElementById('POD').value = data.pod;
+                                document.getElementById('PIP').value = data.pip;
+                                document.getElementById('PII').value = data.pii;
+                                document.getElementById('PID').value = data.pid;
+                                isFirstLoad = false;
+                            }
+                            
+                            // Cập nhật giá trị tốc độ Motor và Throttle phản hồi từ MCU
+                            if (data.m1 !== undefined) {
+                                document.getElementById('tele_t').innerText = data.t;
+                                document.getElementById('tele_m1').innerText = data.m1;
+                                document.getElementById('tele_m2').innerText = data.m2;
+                                document.getElementById('tele_m3').innerText = data.m3;
+                                document.getElementById('tele_m4').innerText = data.m4;
+                            }
+                        }
+                    } catch (err) {
+                        // Bỏ qua lỗi parse nếu chuỗi bị đứt gãy
+                    }
+                });
+            }
+        }
+    </script>
+</body>
+</html>
