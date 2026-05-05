@@ -139,7 +139,7 @@ void SystemClock_Config(void)
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
-  }
+  }3r3r3r3r3r3r3r3r3r3r3
 
   /** Initializes the CPU, AHB and APB buses clocks
   */
